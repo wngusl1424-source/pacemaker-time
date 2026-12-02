@@ -811,7 +811,7 @@ rebuildCats(true);
 const OLD2CAT={buy:'mine',audition:'actor',shoot:'actor',class:'actor',show:'hobby',etc:'mine',act:'actor',cls:'hobby',body:'hobby'};
 const catOf=x=>ECATS[x]?x:(OLD2CAT[x]||'mine');
 const isAllDay=e=>e.allday===true||(e.allday===undefined&&!e.tm);
-const barM=e=>!e.tm||e.txt!==true;const calOn=(b,dk)=>b.calx&&dk in b.calx?!!b.calx[dk]:!!b.cal;
+const barM=e=>!e.tm||e.txt!==true;const calOn=(b,dk)=>b.calx&&dk in b.calx?!!b.calx[dk]:!!b.cal;const calTxt=(b,dk)=>b.calx&&dk in b.calx?b.calx[dk]==='t':!!b.ctxt;
 const ampm=t=>{if(!t)return '';const [h,m]=t.split(':').map(Number);return `${h<12?'오전':'오후'} ${String(h%12===0?12:h%12).padStart(2,'0')}:${String(m).padStart(2,'0')}`;};
 const hourRange=(a,b)=>{const f=t=>{const [h,m]=t.split(':').map(Number);return m?`${h}:${String(m).padStart(2,'0')}`:`${h}`;};return `${f(a)}-${f(b)}시`;};
 const evCat=e=>catOf(e.cat||e.type);
@@ -1524,7 +1524,7 @@ function buildSpans(){SPANS=[];if(!S.time)return;Object.entries(S.time.events).f
 function evsOn(dk){const sp=SPANS.filter(x=>x.dk<dk&&x.e.ed>=dk);return [...sp,...(S.time.events[dk]||[]).map(e=>({dk,e}))];}
 const md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
 function calItems(dk,mode){
-  const bl=blocksOn(dk).filter(b=>calOn(b,dk)).sort((a,b)=>toMin(a.s)-toMin(b.s)).map(b=>({allday:true,t:`${b.t} ${hourRange(b.s,b.e)}`,cat:catOf(b.c),k:'1'+b.s+'0',bid:b.id}));
+  const bl=blocksOn(dk).filter(b=>calOn(b,dk)).sort((a,b)=>toMin(a.s)-toMin(b.s)).map(b=>calTxt(b,dk)?{allday:false,t:b.t,tm:b.s,cat:catOf(b.c),k:'1'+b.s+'0',bid:b.id}:{allday:true,t:`${b.t} ${hourRange(b.s,b.e)}`,cat:catOf(b.c),k:'1'+b.s+'0',bid:b.id});
   const src=(mode==='own'?(S.time.events[dk]||[]).map(e=>({dk,e})):evsOn(dk)).filter(x=>!x.e.noM);
   const ev=src.filter(x=>!(mode==='grid'&&x.e.ed&&x.e.ed>x.dk)).map((x,i)=>{const e=x.e;const ad=barM(e)||!!(e.ed&&e.ed>x.dk);return {allday:ad,t:e.t+(e.ed&&e.ed>x.dk&&mode!=='grid'?` (${md(x.dk)}~${md(e.ed)})`:''),tm:e.tm,cat:evCat(e),id:e.id,sdk:x.dk,k:e.tm&&!(e.ed&&e.ed>x.dk)?'1'+e.tm+'1':'0'+String(i).padStart(3,'0')};});
   return [...bl,...ev].sort((a,b)=>a.k.localeCompare(b.k));
@@ -1846,7 +1846,7 @@ function catOpts(sel){return Object.entries(ECATS).map(([k,[n,c]])=>`<button cla
 function itemModal(o){
   const dk=o.dk||TODAYK;let base;const nr=()=>({f:'w',n:1,days:[dowMon(parseD(dk))],mode:'date',end:'none',cnt:10});
   if(o.kind==='ev'){const e=findEv(dk,o.id);if(!e)return;base={ed:e.ed||'',t:e.t,p:e.p||'',cat:evCat(e),tm:e.tm||'',te:e.te||'',memo:e.memo||'',txt:!!e.txt&&!!e.tm,noM:!!e.noM,rep:false,r:nr(),until:'',cal:false};}
-  else if(o.kind==='blk'){const b=S.time.blocks.find(x=>x.id===o.id);if(!b)return;base={t:b.t,p:b.p||'',cat:catOf(b.c),tm:b.s,te:b.e,memo:b.memo||'',rep:b.r.f,r:Object.assign(nr(),JSON.parse(JSON.stringify(b.r))),until:b.until||'',cal:calOn(b,dk)};}
+  else if(o.kind==='blk'){const b=S.time.blocks.find(x=>x.id===o.id);if(!b)return;base={t:b.t,p:b.p||'',cat:catOf(b.c),tm:b.s,te:b.e,memo:b.memo||'',rep:b.r.f,r:Object.assign(nr(),JSON.parse(JSON.stringify(b.r))),until:b.until||'',cal:calOn(b,dk),ctxt:calTxt(b,dk)};}
   else if(o.pre){const v=o.pre;base={t:v.t,p:v.p||'',cat:v.cat,tm:v.tm||'',te:v.te||'',memo:v.memo||'',rep:v.rep||false,r:v.r?JSON.parse(JSON.stringify(v.r)):nr(),until:v.until||'',cal:!!v.cal,ed:v.ed||'',txt:!!v.txt};}
   else base={t:'',p:'',cat:'mine',tm:o.tm||'',te:o.te||'',memo:'',rep:false,r:nr(),until:'',cal:false};
   if(!base.r.days||!base.r.days.length)base.r.days=[dowMon(parseD(dk))];
@@ -1870,6 +1870,7 @@ function itemModal(o){
        <div class="rep-line" id="iUrow" style="margin-top:8px"><input class="f" type="date" id="iU" value="${base.until}"><span>까지</span></div>
        <div class="rep-line" id="iCrow" style="margin-top:8px"><input class="f num" type="number" id="iC" min="1" max="999" value="${R0.cnt||10}" inputmode="numeric"><span>번 반복하고 끝내기</span></div></div>
      <label class="row" style="font-size:13.5px;gap:8px;cursor:pointer"><input type="checkbox" id="iCal" ${base.cal?'checked':''}> 월간 캘린더에도 표시</label>
+     <label class="row" id="iCtxtRow" style="font-size:13.5px;gap:8px;cursor:pointer;margin-left:24px;margin-top:-4px" ${base.cal?'':'hidden'}><input type="checkbox" id="iCtxt" ${base.ctxt?'checked':''}> 종일 표시 해제 <small style="color:var(--mute)">(컬러 막대 대신 글자로만 보기)</small></label>
      <p class="rep-sum" id="iSum"></p>
    </div>
    <label class="l">메모</label><textarea class="f" id="iM" rows="2" placeholder="준비물, 연락처 등 — 예) 프로필 5장 출력, 담당자 010-…">${esc(base.memo)}</textarea>
@@ -1908,7 +1909,7 @@ function itemModal(o){
      if(rep==='w'&&!r.days.length)return err('반복할 요일을 골라 주세요.');
      const until=rep&&r.end==='until'?($('#iU').value||''):'';if(rep&&r.end==='until'&&!until)return err('반복이 끝나는 날짜를 골라 주세요.');if(until&&until<nd)return err('반복 끝나는 날이 시작 날짜보다 빨라요.');
      let ed=all?($('#iED').value||''):'';const ed0=$('#iED')&&$('#iED').defaultValue;if(ed&&ed<nd&&ed===ed0&&nd!==dk){const sp=ed0>dk?diffDays(dk,ed0):0;ed=sp?addDays(nd,sp):'';}if(ed&&ed<nd)return err('끝나는 날이 시작 날짜보다 빨라요.');if(ed===nd)ed='';
-     return {ed,t,p:$('#iP').value.trim(),nd,rep,r,all,tm,te,until,cal:$('#iCal').checked,memo:$('#iM').value.trim(),cat:(($('[data-group="icat"] .opt.on')||{}).dataset||{}).v||'mine',txt:$('#iAD').checked,noM:!!($('#iNoM')&&$('#iNoM').checked)};},
+     return {ed,t,p:$('#iP').value.trim(),nd,rep,r,all,tm,te,until,cal:$('#iCal').checked,ctxt:$('#iCal').checked&&!!($('#iCtxt')&&$('#iCtxt').checked),memo:$('#iM').value.trim(),cat:(($('[data-group="icat"] .opt.on')||{}).dataset||{}).v||'mine',txt:$('#iAD').checked,noM:!!($('#iNoM')&&$('#iNoM').checked)};},
    ok(){const v=this.collect();if(!v)return false;
      if(this.kind==='blk'){this.pendingVals=v;scopeAsk('save');return false;}
      if(this.kind==='ev'){const arr=S.time.events[this.dk]||[];S.time.events[this.dk]=arr.filter(x=>x.id!==this.id);if(!S.time.events[this.dk].length)delete S.time.events[this.dk];}
@@ -1932,7 +1933,7 @@ function sugPick(i){const x=(MODAL.sugL||[])[i];if(!x)return;$('#iT').value=x.t;
   if(!x.ad){tpSet($('#iS'),x.tm);if(x.te)tpSet($('#iE'),x.te);}const ad=$('#iAD');if(ad)ad.checked=x.txt;
   MODAL.repUI&&MODAL.repUI();$('#iSug').hidden=true;toast('예전 일정 정보를 채웠어요. 날짜만 확인해 주세요.');}
 function itemCreate(v,keepId){
-  if(v.rep)S.time.blocks.push({id:uid(),r:v.r,s:v.tm,e:v.te,t:v.t,p:v.p||'',c:v.cat,cal:v.cal,memo:v.memo,from:v.from||v.nd,until:v.until||'',ex:[]});
+  if(v.rep)S.time.blocks.push({id:uid(),r:v.r,s:v.tm,e:v.te,t:v.t,p:v.p||'',c:v.cat,cal:v.cal,...(v.ctxt?{ctxt:true}:{}),memo:v.memo,from:v.from||v.nd,until:v.until||'',ex:[]});
   else{const ev={id:keepId||uid(),t:v.t,p:v.p||'',cat:v.cat,allday:!!v.all,tm:v.tm,te:v.te,memo:v.memo};if(!v.all&&v.tm&&v.txt)ev.txt=true;if(v.noM)ev.noM=true;if(v.all&&v.ed&&v.ed>v.nd)ev.ed=v.ed;(S.time.events[v.nd]=S.time.events[v.nd]||[]).push(ev);}
 }
 function scopeAsk(kind){
@@ -1952,12 +1953,12 @@ function scopeApply(v){
   }else{
     const val=M0.pendingVals;
     const onlyCal=val.rep&&val.nd===M0.dk&&val.t===b.t&&(val.p||'')===(b.p||'')&&val.cat===catOf(b.c)&&val.tm===b.s&&val.te===b.e&&(val.memo||'')===(b.memo||'')&&ruleText(val.r,val.until)===ruleText(b.r,b.until);
-    const cl=val.cal?'월간 캘린더에 보이게':'월간 캘린더에서 숨기게';
-    if(v==='one'&&onlyCal){b.calx=Object.assign({},b.calx||{},{[M0.dk]:!!val.cal});if(!!val.cal===!!b.cal)delete b.calx[M0.dk];toast(`${md(M0.dk)} 하루만 ${cl} 바꿨어요.`);}
+    const cl=val.cal?(val.ctxt?'월간 캘린더에 글자로 보이게':'월간 캘린더에 막대로 보이게'):'월간 캘린더에서 숨기게';
+    if(v==='one'&&onlyCal){const nv=val.cal?(val.ctxt?'t':true):false;const bv=b.cal?(b.ctxt?'t':true):false;b.calx=Object.assign({},b.calx||{},{[M0.dk]:nv});if(nv===bv)delete b.calx[M0.dk];toast(`${md(M0.dk)} 하루만 ${cl} 바꿨어요.`);}
     else if(v==='one'){b.ex=[...(b.ex||[]),M0.dk];itemCreate(Object.assign({},val,{rep:false,txt:false,noM:!val.cal}));toast('이 날만 바꿨어요.');}
     else if(v==='after'){const cx=b.calx;cut();itemCreate(Object.assign({},val,val.rep?{from:M0.dk>val.nd?M0.dk:val.nd}:{}));if(cx&&onlyCal){Object.keys(cx).forEach(k=>{if(k>=M0.dk)delete cx[k];});}toast(onlyCal?`${md(M0.dk)}부터 이후 일정을 ${cl} 바꿨어요.`:`${md(M0.dk)}부터 이후 일정을 바꿨어요.`);}
     else if(!val.rep){S.time.blocks=S.time.blocks.filter(x=>x!==b);itemCreate(val);toast('반복을 끝내고 한 번짜리 일정으로 바꿨어요.');}
-    else{Object.assign(b,{t:val.t,p:val.p,c:val.cat,s:val.tm,e:val.te,cal:val.cal,memo:val.memo,until:val.until||'',r:val.r});delete b.calx;if(!b.from||val.nd<b.from)b.from=val.nd;if(val.r.f==='m'||val.r.f==='y')b.from=b.from<=val.nd?b.from:val.nd;toast('반복 일정 전체를 바꿨어요 · '+ruleText(b.r,b.until));}
+    else{Object.assign(b,{t:val.t,p:val.p,c:val.cat,s:val.tm,e:val.te,cal:val.cal,memo:val.memo,until:val.until||'',r:val.r});if(val.ctxt)b.ctxt=true;else delete b.ctxt;delete b.calx;if(!b.from||val.nd<b.from)b.from=val.nd;if(val.r.f==='m'||val.r.f==='y')b.from=b.from<=val.nd?b.from:val.nd;toast('반복 일정 전체를 바꿨어요 · '+ruleText(b.r,b.until));}
   }
   markDirty('time');closeModal();render(true);
 }
@@ -2684,6 +2685,7 @@ document.addEventListener('change',e=>{
   if(el.id==='aiF'){const fs=[...el.files].slice(0,4);Promise.all(fs.map(shrinkImg)).then(bs=>{AIIMG=AIIMG.concat(bs).slice(0,4);aiThumbs();});el.value='';return;}
   if(el.classList&&el.classList.contains('cm-cus')&&MODAL&&MODAL.list){MODAL.sync();const c=MODAL.list.find(z=>z.k===el.dataset.k);if(c){c.c=el.value;delete c.f;delete c.x;}MODAL.draw();return;}
   if(el.id==='iAll'&&$('#iEDrow'))$('#iEDrow').hidden=!el.checked;
+  if(el.id==='iCal'){const r=$('#iCtxtRow');if(r)r.hidden=!el.checked;}
   if(el.dataset&&el.dataset.allday){const box=el.closest('.modal');const row=box&&box.querySelector('.tp-row');if(row)row.hidden=el.checked;const ad=$('#xADrow');if(ad)ad.hidden=el.checked;
     if(!el.checked){const [a,b]=el.dataset.allday.split(',');const s0=$('#'+a);if(s0&&!parseTime(s0.value))tpSet(s0,'09:00');}tpClose();return;}
   if(el.classList&&el.classList.contains('tp-in')){
@@ -2710,7 +2712,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="8f524e1bc6";
+(function(){const B="7365ac9adc";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();
