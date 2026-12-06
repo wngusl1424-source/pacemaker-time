@@ -989,12 +989,14 @@ async function sheetSync(force){
     const L=ownParts();const base=baseGet();const pend=sheetPend();
     let M;
     if(!Object.keys(R).length){M=L;}
-    else if(!base){M=Object.assign({},L,R);}
+    else if(!base&&!pend){M=R;}
+    else if(!base){M={};new Set([...Object.keys(L),...Object.keys(R)]).forEach(k=>{const v=(k.startsWith('ev:')||k.startsWith('todo:')||k==='blocks')&&L[k]!==undefined&&R[k]!==undefined?m3key(k,undefined,R[k],L[k]):(R[k]!==undefined?R[k]:L[k]);if(v!==undefined)M[k]=v;});}
     else{M={};const ks=new Set([...Object.keys(L),...Object.keys(R),...Object.keys(base||{})]);ks.forEach(k=>{const v=m3key(k,base?base[k]:undefined,L[k],R[k]);if(v!==undefined)M[k]=v;});}
     if(JSON.stringify(ownParts())!==JSON.stringify(L)){SHEET_AGAIN=true;throw {code:'retry'};}
     const same=k=>(M[k]===undefined?'{}':M[k])===(L[k]===undefined?'{}':L[k]);
     if(![...new Set([...Object.keys(M),...Object.keys(L)])].every(same)){const snap=JSON.stringify({t:S.time,d:S.todo});sheetApply(M);if(JSON.stringify({t:S.time,d:S.todo})!==snap){cacheLocal();if(!MODAL)render(true);}}
     const puts={};Object.keys(M).forEach(k=>{const rv=R[k]===undefined&&(k.startsWith('ev:')||k.startsWith('todo:'))?'{}':R[k];if(M[k]!==rv)puts[k]=M[k];});
+    const nid=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(puts).forEach(k=>{if((k.startsWith('ev:')||k.startsWith('todo:'))&&R[k]&&nid(puts[k])<nid(R[k]))puts['bak:'+k]=R[k];});
     if(Object.keys(puts).length)await TR.put(puts);
     SYNCED=Object.assign({},all,puts);baseSet(M);sheetPend(false);setSave('saved');
   }catch(e){if(e&&e.code==='retry'){}else{console.warn('sheet sync',e);SHEET_OK=false;setSave(e&&e.code==='nocfg'?'local':'error');}}
@@ -2712,7 +2714,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="7365ac9adc";
+(function(){const B="6a9b18ec7f";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();
