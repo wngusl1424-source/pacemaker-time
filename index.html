@@ -314,6 +314,7 @@ table.trk{border-collapse:separate;border-spacing:0;font-size:12px}
 .tt-times div{height:48px;font-size:11px;color:var(--mute);text-align:right;padding-right:8px;position:relative;top:-7px}
 .tt-col{position:relative;border-left:1px solid var(--line2);background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 47px,var(--line2) 47px,var(--line2) 48px);cursor:copy}
 .tt-col.today{background-color:#fbfcff}
+.tt-sel{position:absolute;left:2px;right:2px;background:rgba(77,127,230,.18);border:1.5px solid #4d7fe6;border-radius:6px;font-size:11px;font-weight:600;color:#2f5fc4;padding:2px 4px;pointer-events:none;z-index:5;box-sizing:border-box}
 .tt-b{position:absolute;left:3px;right:3px;border-radius:8px;padding:5px 7px;font-size:12px;line-height:1.35;overflow:hidden;cursor:pointer;border-left:3px solid;text-align:left;transition:filter .12s}
 .tt-b:hover{filter:brightness(.97)}
 .tt-b b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2207,6 +2208,17 @@ function ttMove(cx,cy){const e={clientX:cx,clientY:cy};const dy=cy-TTD.y;TTD.lx=
   const cols=$$('.tt-col');const c=cols.find(c=>{const r=c.getBoundingClientRect();return e.clientX>=r.left&&e.clientX<r.right;});
   if(c){TTD.d1=+c.dataset.d;const r0=TTD.col.getBoundingClientRect(),r1=c.getBoundingClientRect();TTD.el.style.transform=`translateX(${r1.left-r0.left}px)`;}
 }
+/* 주간: 빈 시간 드래그로 새 일정 (PC) */
+let SEL=null;
+document.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||e.button>0)return;const col=e.target.closest&&e.target.closest('.tt-col');if(!col||e.target!==col)return;
+  const r=col.getBoundingClientRect();SEL={col,y0:e.clientY-r.top,moved:false,box:null};e.preventDefault();});
+const selMin=y=>Math.max(HSTART*60,Math.min(HEND*60,HSTART*60+Math.round(y/PX/30)*30));
+document.addEventListener('pointermove',e=>{if(!SEL)return;const r=SEL.col.getBoundingClientRect();const y=Math.max(0,Math.min(r.height,e.clientY-r.top));
+  if(!SEL.moved){if(Math.abs(y-SEL.y0)<6)return;SEL.moved=true;SEL.box=document.createElement('div');SEL.box.className='tt-sel';SEL.col.appendChild(SEL.box);}
+  let a=Math.floor(Math.min(SEL.y0,y)/PX/30)*30+HSTART*60,b=selMin(Math.max(SEL.y0,y));if(b<=a)b=a+30;SEL.a=a;SEL.b=b;
+  SEL.box.style.top=((a-HSTART*60)*PX)+'px';SEL.box.style.height=((b-a)*PX)+'px';SEL.box.textContent=fmtMin(a)+'–'+fmtMin(b);});
+document.addEventListener('pointerup',e=>{const S0=SEL;SEL=null;if(!S0||!S0.moved)return;if(S0.box)S0.box.remove();SUPPRESS_CLICK=true;setTimeout(()=>{SUPPRESS_CLICK=false;},350);
+  const cur=dKey(mondayOf(TODAY));const wk=TTWEEKS.includes(UI.ttw)?UI.ttw:(TTWEEKS.includes(cur)?cur:TTWEEKS[0]);itemModal({kind:'new',dk:weekDays(wk)[+S0.col.dataset.d],tm:fmtMin(S0.a),te:fmtMin(Math.min(S0.b,23*60+59))});});
 /* 월간: 일정 끌어서 옮기기 (⌘/Ctrl/Option 누르면 복사) — PC 전용 */
 let MDG=null;
 function mdgDay(x,y){if(MDG&&MDG.gh)MDG.gh.style.display='none';const el=document.elementFromPoint(x,y);if(MDG&&MDG.gh)MDG.gh.style.display='';const w=el&&el.closest&&el.closest('.cal-w');if(!w)return null;const r=w.getBoundingClientRect();const i=Math.max(0,Math.min(6,Math.floor((x-r.left)/(r.width/7))));const cells=[...w.children].filter(c=>c.classList.contains('cal-d'));const c=cells[i];return c&&c.dataset.dk?c:null;}
@@ -2715,7 +2727,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="064de09939";
+(function(){const B="b7a81c15fe";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();
