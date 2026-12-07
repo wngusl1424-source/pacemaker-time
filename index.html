@@ -878,7 +878,7 @@ function restoreSnap(str){
 }
 function doUndo(){if(grouping){clearTimeout(groupT);BASE=snapNow();grouping=false;}if(!UNDO.length){toast('더 되돌릴 게 없어요.');return;}REDO.push(BASE);restoreSnap(UNDO.pop());toast('되돌렸어요. 다시 실행은 Ctrl+Shift+Z');}
 function doRedo(){if(grouping){clearTimeout(groupT);BASE=snapNow();grouping=false;}if(!REDO.length){toast('다시 실행할 게 없어요.');return;}UNDO.push(BASE);restoreSnap(REDO.pop());toast('다시 실행했어요.');}
-function markDirty(k){trackChange();cacheLocal();if(k==='time'||k.startsWith('t:'))sheetSchedule();if(PWA)return;dirty.add(k);if(!db){setSave('local');dirty.clear();return;}setSave('saving');clearTimeout(saveTimer);saveTimer=setTimeout(flush,700);}
+function markDirty(k){trackChange();cacheLocal();if(k==='time'||k.startsWith('t:')){sheetSchedule();return;}if(PWA)return;dirty.add(k);if(!db){setSave('local');dirty.clear();return;}setSave('saving');clearTimeout(saveTimer);saveTimer=setTimeout(flush,700);}
 const docRef=k=>k.startsWith('m:')?db.doc('pmm/'+k.slice(2)):k.startsWith('t:')?db.doc('pmt/'+k.slice(2)):db.doc('pm/'+k);
 const docData=k=>JSON.parse(JSON.stringify(k.startsWith('m:')?M(k.slice(2)):k.startsWith('t:')?(S.todo[k.slice(2)]||{}):S[k]));
 async function flush(){const ks=[...dirty];dirty.clear();await Promise.all(ks.map(writeDoc));if(!dirty.size&&!Object.values(busy).some(Boolean))setSave('saved');}
@@ -909,7 +909,8 @@ async function load(){
     const remote={core:c.exists?c.data():null,time:t.exists?t.data():null,reviews:r.exists?r.data():null,months:{}};
     ms.docs.forEach(d=>{if(d.exists){remote.months[d.id]=d.data();REMOTE_MONTHS.add(d.id);}});
     remote.todo={};ts.docs.forEach(d=>{if(d.exists)remote.todo[d.id]=d.data();});
-    const anyRemote=remote.core||remote.reviews||ms.size||ts.size;
+    remote.time=S.time;remote.todo=S.todo;
+    const anyRemote=remote.core||remote.reviews||ms.size;
     if(anyRemote||!hadLocal||!hasContent()){
       if(!remote.core&&hadLocal&&hasContent()){ /* keep local core, take remote rest */ remote.core=S.core; dirty.add('core'); }
       applyLoaded(remote);cacheLocal();
@@ -983,29 +984,56 @@ function m3key(k,B,L,R){const E=k.startsWith('ev:')||k.startsWith('todo:')?'{}':
     if(k==='blocks')return JSON.stringify(m3list(b,P(L),P(R)));}catch(e){console.warn('merge',k,e);}
   return L;}
 function ownParts(){const p=sheetParts();Object.keys(p).forEach(k=>{if(!OWNK(k))delete p[k];});return p;}
+/* ── 동기화 v2: 시트 키를 새 이름(e2:/t2:/b2…)으로 옮기고, 기기는 '내가 실제로 바꾼 항목'만 올린다 ──
+   옛 버전 앱은 옛 키(ev:/todo:…)만 읽고 쓰기 때문에 새 데이터를 덮어쓸 수 없다. */
+const K2=k=>k.startsWith('ev:')?'e2:'+k.slice(3):k.startsWith('todo:')?'t2:'+k.slice(5):({blocks:'b2',rem:'r2',cats:'c2',meta:'m2'})[k];
+const K1=k=>k.startsWith('e2:')?'ev:'+k.slice(3):k.startsWith('t2:')?'todo:'+k.slice(3):({b2:'blocks',r2:'rem',c2:'cats',m2:'meta'})[k];
+const OPSK='pm-ops2',SEP='\u0001';
+let SHOWN=null,SYNC1=false,OPS=(()=>{try{return JSON.parse(localStorage.getItem(OPSK)||'[]')||[];}catch(e){return [];}})();
+const opsSave=()=>{try{localStorage.setItem(OPSK,JSON.stringify(OPS));}catch(e){}};
+function flat(k,s){const m=new Map();let o=null;try{o=s?JSON.parse(s):null;}catch(e){o=null;}if(o==null||typeof o!=='object')return m;
+  const idOf=x=>x&&(x.id||x.k)?String(x.id||x.k):'#'+JSON.stringify(x);
+  if(k.startsWith('ev:')){Object.keys(o).forEach(dk=>(Array.isArray(o[dk])?o[dk]:[]).forEach((e,i)=>m.set(dk+SEP+idOf(e),{v:JSON.stringify(e),i})));}
+  else if(k.startsWith('todo:')){Object.keys(o).forEach(dk=>{const d=o[dk];if(!d||typeof d!=='object')return;const r=Object.assign({},d);delete r.tasks;m.set(dk+SEP+'_',{v:JSON.stringify(r),i:-1});(Array.isArray(d.tasks)?d.tasks:[]).forEach((t,i)=>m.set(dk+SEP+idOf(t),{v:JSON.stringify(t),i}));});}
+  else if(k==='blocks'||k==='rem'||k==='cats'){(Array.isArray(o)?o:[]).forEach((x,i)=>m.set(idOf(x),{v:JSON.stringify(x),i}));}
+  else m.set('_',{v:JSON.stringify(o),i:0});
+  return m;}
+function unflat(k,m){const E=[...m.entries()].sort((a,b)=>a[1].i-b[1].i);
+  if(k.startsWith('ev:')){const o={};E.forEach(([p,x])=>{const dk=p.split(SEP)[0];(o[dk]=o[dk]||[]).push(JSON.parse(x.v));});const r={};Object.keys(o).sort().forEach(dk=>r[dk]=o[dk]);return JSON.stringify(r);}
+  if(k.startsWith('todo:')){const o={};E.forEach(([p,x])=>{const q=p.split(SEP);if(q[1]==='_')o[q[0]]=Object.assign(JSON.parse(x.v),{tasks:[]});});
+    E.forEach(([p,x])=>{const q=p.split(SEP);if(q[1]==='_')return;if(!o[q[0]])o[q[0]]=q[0].startsWith('wk:')?{tasks:[]}:{memo:'',tasks:[]};o[q[0]].tasks.push(JSON.parse(x.v));});return JSON.stringify(o);}
+  if(k==='blocks'||k==='rem'||k==='cats'){if(k==='cats'&&!E.length)return 'null';return JSON.stringify(E.map(([p,x])=>JSON.parse(x.v)));}
+  return E.length?E[0][1].v:undefined;}
+const norm=(k,v)=>unflat(k,flat(k,v));
+function diffOps(a,b){const ops=[];new Set([...Object.keys(a),...Object.keys(b)]).forEach(k=>{if(!OWNK(k))return;const fa=flat(k,a[k]),fb=flat(k,b[k]);
+  fb.forEach((x,p)=>{const y=fa.get(p);if(!y||y.v!==x.v)ops.push({k,p,v:x.v,i:x.i});else if(y.i!==x.i)ops.push({k,p,i:x.i});});
+  fa.forEach((x,p)=>{if(!fb.has(p))ops.push({k,p,v:null});});});return ops;}
+function applyOps(R,ops){const F={};const g=k=>F[k]||(F[k]=flat(k,R[k]));Object.keys(R).forEach(g);
+  ops.forEach(o=>{const f=g(o.k);if(o.v===null)f.delete(o.p);else if(o.v===undefined){const x=f.get(o.p);if(x)f.set(o.p,{v:x.v,i:o.i});}else f.set(o.p,{v:o.v,i:o.i});});
+  const M={};Object.keys(F).forEach(k=>{const v=unflat(k,F[k]);if(v!==undefined)M[k]=v;});return M;}
+function unionAdd(k,cur,bak){const fc=flat(k,cur),fb=flat(k,bak);const ids=new Set([...fc.keys()].map(p=>p.split(SEP).pop()));
+  fb.forEach((x,p)=>{const id=p.split(SEP).pop();if(id==='_'){if(!fc.has(p))fc.set(p,x);}else if(!ids.has(id))fc.set(p,{v:x.v,i:x.i+0.5});});return unflat(k,fc);}
+function capture(){const cur=ownParts();if(!SHOWN||!SYNC1){SHOWN=cur;return;}const ops=diffOps(SHOWN,cur);SHOWN=cur;if(!ops.length)return;
+  const dels=ops.filter(o=>o.v===null&&!o.p.endsWith(SEP+'_')).length;if(dels>15){console.warn('대량 삭제 무시',dels);OPS.push(...ops.filter(o=>o.v!==null));}else OPS.push(...ops);opsSave();}
 async function sheetSync(force){
   if(SHEET_BUSY){SHEET_AGAIN=true;return;}SHEET_BUSY=true;
-  try{const all=await TR.getAll();SHEET_OK=true;LASTPULL=Date.now();
-    const R={};Object.keys(all).forEach(k=>{if(OWNK(k))R[k]=all[k];});
-    const L=ownParts();const base=baseGet();const pend=sheetPend();
-    let M;
-    if(!Object.keys(R).length){M=L;}
-    else if(!base&&!pend){M=R;}
-    else if(!base){M={};new Set([...Object.keys(L),...Object.keys(R)]).forEach(k=>{const v=(k.startsWith('ev:')||k.startsWith('todo:')||k==='blocks')&&L[k]!==undefined&&R[k]!==undefined?m3key(k,undefined,R[k],L[k]):(R[k]!==undefined?R[k]:L[k]);if(v!==undefined)M[k]=v;});}
-    else{M={};const ks=new Set([...Object.keys(L),...Object.keys(R),...Object.keys(base||{})]);ks.forEach(k=>{const v=m3key(k,base?base[k]:undefined,L[k],R[k]);if(v!==undefined)M[k]=v;});}
-    const NID=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(M).forEach(k=>{if(!(k.startsWith('ev:')||k.startsWith('todo:')||k==='blocks')||R[k]===undefined)return;if(NID(M[k])<NID(R[k])-2){console.warn('mass-delete guard',k);M[k]=L[k]===undefined?R[k]:m3key(k,undefined,R[k],L[k]);}});
-    if(JSON.stringify(ownParts())!==JSON.stringify(L)){SHEET_AGAIN=true;throw {code:'retry'};}
-    const same=k=>(M[k]===undefined?'{}':M[k])===(L[k]===undefined?'{}':L[k]);
-    if(![...new Set([...Object.keys(M),...Object.keys(L)])].every(same)){const snap=JSON.stringify({t:S.time,d:S.todo});sheetApply(M);if(JSON.stringify({t:S.time,d:S.todo})!==snap){cacheLocal();if(!MODAL)render(true);}}
-    const puts={};Object.keys(M).forEach(k=>{const rv=R[k]===undefined&&(k.startsWith('ev:')||k.startsWith('todo:'))?'{}':R[k];if(M[k]!==rv)puts[k]=M[k];});
-    const nid=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(puts).forEach(k=>{if((k.startsWith('ev:')||k.startsWith('todo:'))&&R[k]&&nid(puts[k])<nid(R[k]))puts['bak:'+k]=R[k];});
+  try{capture();const all=await TR.getAll();SHEET_OK=true;LASTPULL=Date.now();
+    const R={},mig=new Set();
+    Object.keys(all).forEach(k=>{const k1=K1(k);if(k1)R[k1]=all[k];});
+    Object.keys(all).forEach(k=>{if(!OWNK(k)||R[k]!==undefined)return;let v=all[k];const b=all['bak:'+k];if(b&&(k.startsWith('ev:')||k.startsWith('todo:')))v=unionAdd(k,v,b);R[k]=v;mig.add(k);});
+    const ops=OPS.slice();const M=applyOps(R,ops);
+    const puts={};Object.keys(M).forEach(k=>{if(mig.has(k)||M[k]!==norm(k,R[k]))puts[K2(k)]=M[k];});
+    const nid=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(puts).forEach(k=>{const k1=K1(k);if(k1&&(k1.startsWith('ev:')||k1.startsWith('todo:'))&&R[k1]&&!mig.has(k1)&&nid(puts[k])<nid(R[k1]))puts['bak2:'+k1]=R[k1];});
     if(Object.keys(puts).length)await TR.put(puts);
-    SYNCED=Object.assign({},all,puts);{const L2=ownParts(),NB={};const CN=x=>{try{const f=v=>Array.isArray(v)?v.map(f):(v&&typeof v==='object')?Object.keys(v).sort().reduce((o,kk)=>(o[kk]=f(v[kk]),o),{}):v;return JSON.stringify(f(JSON.parse(x||'{}')));}catch(e){return x;}};Object.keys(M).forEach(k=>{if(L2[k]===M[k]||CN(L2[k])===CN(M[k]))NB[k]=M[k];else if(base&&base[k]!==undefined&&base[k]===L2[k])NB[k]=base[k];});baseSet(NB);}sheetPend(false);setSave('saved');
-  }catch(e){if(e&&e.code==='retry'){}else{console.warn('sheet sync',e);SHEET_OK=false;setSave(e&&e.code==='nocfg'?'local':'error');}}
-  SHEET_BUSY=false;if(SHEET_AGAIN){SHEET_AGAIN=false;setTimeout(()=>sheetSync(),50);}
+    OPS=OPS.slice(ops.length);opsSave();
+    capture();const Ml=OPS.length?applyOps(M,OPS):M;
+    if(diffOps(ownParts(),Ml).length){const snap=JSON.stringify({t:S.time,d:S.todo});sheetApply(Ml);if(JSON.stringify({t:S.time,d:S.todo})!==snap){cacheLocal();if(!MODAL)render(true);}}
+    SYNCED=Object.assign({},M);SHOWN=ownParts();SYNC1=true;if(OPS.length)SHEET_AGAIN=true;sheetPend(false);setSave(OPS.length?'saving':'saved');
+  }catch(e){console.warn('sheet sync',e);SHEET_OK=false;setSave(e&&e.code==='nocfg'?'local':'error');}
+  SHEET_BUSY=false;if(SHEET_AGAIN){SHEET_AGAIN=false;setTimeout(()=>sheetSync(),300);}
 }
 async function sheetPull(force){if(!force&&Date.now()-LASTPULL<5000)return;await sheetSync(force);}
-function sheetSchedule(){sheetPend(true);if(!PWA&&!SHEET_OK&&SYNCED===null)return;setSave('saving');clearTimeout(SHEET_T);SHEET_T=setTimeout(()=>sheetSync(),800);}
+function sheetSchedule(){capture();sheetPend(true);if(!PWA&&!SHEET_OK&&SYNCED===null)return;setSave('saving');clearTimeout(SHEET_T);SHEET_T=setTimeout(()=>sheetSync(),800);}
 async function sheetFlush(force){await sheetSync(force);}
 setInterval(()=>{if(document.visibilityState==='visible'&&(SHEET_OK||PWA)&&!SHEET_BUSY)sheetPull(false);},30000);
 window.addEventListener('focus',()=>{if(SHEET_OK||PWA)sheetPull(false);});
@@ -2727,7 +2755,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="b7a81c15fe";
+(function(){const B="075a055302";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();

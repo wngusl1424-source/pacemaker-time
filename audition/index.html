@@ -1351,8 +1351,8 @@ ${linkText ? '[링크에서 가져온 내용]\n' + linkText.slice(0, 12000) : ''
   // items: [{title, ref}] → 반환: {ref: {mon,id,sub?}} 와 안내 문구
   async function pmAddWeek(mon, items) {
     const all = await apiGet();
-    const key = 'todo:' + mon.slice(0, 7);
-    let o = {}; try { o = JSON.parse(all[key] || '{}') || {}; } catch (e) { o = {}; }
+    const key = 't2:' + mon.slice(0, 7);
+    let o = {}; try { o = JSON.parse(all[key] || all['todo:' + mon.slice(0, 7)] || '{}') || {}; } catch (e) { o = {}; }
     const wk = o['wk:' + mon] = o['wk:' + mon] || { tasks: [] }; wk.tasks = wk.tasks || [];
     const free = WKMAX - wk.tasks.length, out = {};
     let msg = '';
@@ -1374,10 +1374,10 @@ ${linkText ? '[링크에서 가져온 내용]\n' + linkText.slice(0, 12000) : ''
     if (!pm || !pm.mon) return false;
     const all = await apiGet(), puts = {};
     const days = Array.from({ length: 7 }, (_, i) => addDays(pm.mon, i));
-    const keys = [...new Set([pm.mon, ...days].map(d => 'todo:' + d.slice(0, 7)))];
+    const keys = [...new Set([pm.mon, ...days].map(d => 't2:' + d.slice(0, 7)))];
     let hit = false;
     keys.forEach(key => {
-      let o; try { o = JSON.parse(all[key] || '{}') || {}; } catch (e) { return; }
+      let o; try { o = JSON.parse(all[key] || all['todo:' + key.slice(3)] || '{}') || {}; } catch (e) { return; }
       let changed = false;
       const mark = t => {
         if (!t || t.id !== pm.id) return;
