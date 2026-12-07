@@ -992,13 +992,14 @@ async function sheetSync(force){
     else if(!base&&!pend){M=R;}
     else if(!base){M={};new Set([...Object.keys(L),...Object.keys(R)]).forEach(k=>{const v=(k.startsWith('ev:')||k.startsWith('todo:')||k==='blocks')&&L[k]!==undefined&&R[k]!==undefined?m3key(k,undefined,R[k],L[k]):(R[k]!==undefined?R[k]:L[k]);if(v!==undefined)M[k]=v;});}
     else{M={};const ks=new Set([...Object.keys(L),...Object.keys(R),...Object.keys(base||{})]);ks.forEach(k=>{const v=m3key(k,base?base[k]:undefined,L[k],R[k]);if(v!==undefined)M[k]=v;});}
+    const NID=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(M).forEach(k=>{if(!(k.startsWith('ev:')||k.startsWith('todo:')||k==='blocks')||R[k]===undefined)return;if(NID(M[k])<NID(R[k])-2){console.warn('mass-delete guard',k);M[k]=L[k]===undefined?R[k]:m3key(k,undefined,R[k],L[k]);}});
     if(JSON.stringify(ownParts())!==JSON.stringify(L)){SHEET_AGAIN=true;throw {code:'retry'};}
     const same=k=>(M[k]===undefined?'{}':M[k])===(L[k]===undefined?'{}':L[k]);
     if(![...new Set([...Object.keys(M),...Object.keys(L)])].every(same)){const snap=JSON.stringify({t:S.time,d:S.todo});sheetApply(M);if(JSON.stringify({t:S.time,d:S.todo})!==snap){cacheLocal();if(!MODAL)render(true);}}
     const puts={};Object.keys(M).forEach(k=>{const rv=R[k]===undefined&&(k.startsWith('ev:')||k.startsWith('todo:'))?'{}':R[k];if(M[k]!==rv)puts[k]=M[k];});
     const nid=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(puts).forEach(k=>{if((k.startsWith('ev:')||k.startsWith('todo:'))&&R[k]&&nid(puts[k])<nid(R[k]))puts['bak:'+k]=R[k];});
     if(Object.keys(puts).length)await TR.put(puts);
-    SYNCED=Object.assign({},all,puts);baseSet(M);sheetPend(false);setSave('saved');
+    SYNCED=Object.assign({},all,puts);{const L2=ownParts(),NB={};const CN=x=>{try{const f=v=>Array.isArray(v)?v.map(f):(v&&typeof v==='object')?Object.keys(v).sort().reduce((o,kk)=>(o[kk]=f(v[kk]),o),{}):v;return JSON.stringify(f(JSON.parse(x||'{}')));}catch(e){return x;}};Object.keys(M).forEach(k=>{if(L2[k]===M[k]||CN(L2[k])===CN(M[k]))NB[k]=M[k];else if(base&&base[k]!==undefined&&base[k]===L2[k])NB[k]=base[k];});baseSet(NB);}sheetPend(false);setSave('saved');
   }catch(e){if(e&&e.code==='retry'){}else{console.warn('sheet sync',e);SHEET_OK=false;setSave(e&&e.code==='nocfg'?'local':'error');}}
   SHEET_BUSY=false;if(SHEET_AGAIN){SHEET_AGAIN=false;setTimeout(()=>sheetSync(),50);}
 }
@@ -2714,7 +2715,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="6a9b18ec7f";
+(function(){const B="064de09939";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();
