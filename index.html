@@ -897,7 +897,7 @@ async function load(){
   if(PWA)return pwaLoad();
   let hadLocal=false;
   try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(c){applyLoaded(c);hadLocal=true;}}catch(e){}
-  render();
+  SHOWN=ownParts();render();
   initCaps();resetUndo();
   try{db=window.claude?await window.claude.use('db'):null;}catch(e){db=null;}
   if(!db){setSave('local');sheetInit();return;}
@@ -1013,18 +1013,19 @@ function applyOps(R,ops){const F={};const g=k=>F[k]||(F[k]=flat(k,R[k]));Object.
   const M={};Object.keys(F).forEach(k=>{const v=unflat(k,F[k]);if(v!==undefined)M[k]=v;});return M;}
 function unionAdd(k,cur,bak){const fc=flat(k,cur),fb=flat(k,bak);const ids=new Set([...fc.keys()].map(p=>p.split(SEP).pop()));
   fb.forEach((x,p)=>{const id=p.split(SEP).pop();if(id==='_'){if(!fc.has(p))fc.set(p,x);}else if(!ids.has(id))fc.set(p,{v:x.v,i:x.i+0.5});});return unflat(k,fc);}
-function capture(){const cur=ownParts();if(!SHOWN||!SYNC1){SHOWN=cur;return;}const ops=diffOps(SHOWN,cur);SHOWN=cur;if(!ops.length)return;
+function capture(){const cur=ownParts();if(!SHOWN){SHOWN=cur;return;}const ops=diffOps(SHOWN,cur);SHOWN=cur;if(!ops.length)return;
   const dels=ops.filter(o=>o.v===null&&!o.p.endsWith(SEP+'_')).length;if(dels>15){console.warn('대량 삭제 무시',dels);OPS.push(...ops.filter(o=>o.v!==null));}else OPS.push(...ops);opsSave();}
 async function sheetSync(force){
   if(SHEET_BUSY){SHEET_AGAIN=true;return;}SHEET_BUSY=true;
-  try{capture();const all=await TR.getAll();SHEET_OK=true;LASTPULL=Date.now();
-    const R={},mig=new Set();
-    Object.keys(all).forEach(k=>{const k1=K1(k);if(k1)R[k1]=all[k];});
-    Object.keys(all).forEach(k=>{if(!OWNK(k)||R[k]!==undefined)return;let v=all[k];const b=all['bak:'+k];if(b&&(k.startsWith('ev:')||k.startsWith('todo:')))v=unionAdd(k,v,b);R[k]=v;mig.add(k);});
-    const ops=OPS.slice();const M=applyOps(R,ops);
-    const puts={};Object.keys(M).forEach(k=>{if(mig.has(k)||M[k]!==norm(k,R[k]))puts[K2(k)]=M[k];});
-    const nid=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(puts).forEach(k=>{const k1=K1(k);if(k1&&(k1.startsWith('ev:')||k1.startsWith('todo:'))&&R[k1]&&!mig.has(k1)&&nid(puts[k])<nid(R[k1]))puts['bak2:'+k1]=R[k1];});
-    if(Object.keys(puts).length)await TR.put(puts);
+  try{capture();const ops=OPS.slice();let M,tries=0;
+    const readR=all=>{const R={},mig=new Set();Object.keys(all).forEach(k=>{const k1=K1(k);if(k1)R[k1]=all[k];});
+      Object.keys(all).forEach(k=>{if(!OWNK(k)||R[k]!==undefined)return;let v=all[k];const b=all['bak:'+k];if(b&&(k.startsWith('ev:')||k.startsWith('todo:')))v=unionAdd(k,v,b);R[k]=v;mig.add(k);});return {R,mig};};
+    while(true){const all=await TR.getAll();SHEET_OK=true;LASTPULL=Date.now();const {R,mig}=readR(all);M=applyOps(R,ops);
+      const puts={};Object.keys(M).forEach(k=>{if(mig.has(k)||M[k]!==norm(k,R[k]))puts[K2(k)]=M[k];});
+      if(!Object.keys(puts).length)break; /* 시트에 내 변경이 다 들어가 있음 = 확인 완료 */
+      if(++tries>3)throw {code:'verify'};
+      const nid=v=>((v||'').match(/"id":/g)||[]).length;Object.keys(puts).forEach(k=>{const k1=K1(k);if(k1&&(k1.startsWith('ev:')||k1.startsWith('todo:'))&&R[k1]&&!mig.has(k1)&&nid(puts[k])<nid(R[k1]))puts['bak2:'+k1]=R[k1];});
+      await TR.put(puts); /* 다시 읽어서 정말 들어갔는지 확인 (다른 기기와 동시에 저장한 경우 재시도) */ }
     OPS=OPS.slice(ops.length);opsSave();
     capture();const Ml=OPS.length?applyOps(M,OPS):M;
     if(diffOps(ownParts(),Ml).length){const snap=JSON.stringify({t:S.time,d:S.todo});sheetApply(Ml);if(JSON.stringify({t:S.time,d:S.todo})!==snap){cacheLocal();if(!MODAL)render(true);}}
@@ -1041,7 +1042,7 @@ async function sheetInit(){await sheetPull(true);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sheetPull(false);});}
 async function pwaLoad(){
   try{const c=JSON.parse(localStorage.getItem(LS)||'null');if(c)applyLoaded(c);}catch(e){}
-  render();resetUndo();
+  SHOWN=ownParts();render();resetUndo();
   if(!PWACFG()){setSave('local');setupModal();return;}
   setSave('loading');await sheetPull(true);resetUndo();
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sheetPull(false);});
@@ -2755,7 +2756,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="075a055302";
+(function(){const B="f98faf963b";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();
