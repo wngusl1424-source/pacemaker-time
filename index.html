@@ -1020,7 +1020,7 @@ async function sheetSync(force){
   try{capture();const ops=OPS.slice();let M,tries=0;
     const readR=all=>{const R={},mig=new Set();Object.keys(all).forEach(k=>{const k1=K1(k);if(k1)R[k1]=all[k];});
       Object.keys(all).forEach(k=>{if(!OWNK(k)||R[k]!==undefined)return;let v=all[k];const b=all['bak:'+k];if(b&&(k.startsWith('ev:')||k.startsWith('todo:')))v=unionAdd(k,v,b);R[k]=v;mig.add(k);});return {R,mig};};
-    while(true){const all=await TR.getAll();SHEET_OK=true;LASTPULL=Date.now();const {R,mig}=readR(all);M=applyOps(R,ops);
+    while(true){const all=await TR.getAll();LASTALL=all;SHEET_OK=true;LASTPULL=Date.now();const {R,mig}=readR(all);M=applyOps(R,ops);
       const puts={};Object.keys(M).forEach(k=>{if(mig.has(k)||M[k]!==norm(k,R[k]))puts[K2(k)]=M[k];});
       if(!Object.keys(puts).length)break; /* 시트에 내 변경이 다 들어가 있음 = 확인 완료 */
       if(++tries>3)throw {code:'verify'};
@@ -1030,8 +1030,37 @@ async function sheetSync(force){
     capture();const Ml=OPS.length?applyOps(M,OPS):M;
     if(diffOps(ownParts(),Ml).length){const snap=JSON.stringify({t:S.time,d:S.todo});sheetApply(Ml);if(JSON.stringify({t:S.time,d:S.todo})!==snap){cacheLocal();if(!MODAL)render(true);}}
     SYNCED=Object.assign({},M);SHOWN=ownParts();SYNC1=true;if(OPS.length)SHEET_AGAIN=true;sheetPend(false);setSave(OPS.length?'saving':'saved');
+    try{await csReconcile();}catch(e){console.warn('cs reconcile',e);}
   }catch(e){console.warn('sheet sync',e);SHEET_OK=false;setSave(e&&e.code==='nocfg'?'local':'error');}
   SHEET_BUSY=false;if(SHEET_AGAIN){SHEET_AGAIN=false;setTimeout(()=>sheetSync(),300);}
+}
+/* ── 콘텐츠 스튜디오 연동: 'cs:sched'는 콘텐츠 스튜디오만, 'pm:cs'는 페이스메이커만 쓴다 ──
+   스튜디오 일정 → 여기 '콘텐츠 업로드' 종일 일정으로 들어오고, 여기서 지우거나 날짜를 옮기면 pm:cs에 기록해 스튜디오가 반영한다. */
+let LASTALL=null;
+async function csReconcile(){
+  const all=LASTALL;if(!all)return;let CS=null;try{CS=JSON.parse(all['cs:sched']||'null');}catch(e){}
+  if(!CS||!CS.items||typeof CS.items!=='object')return;
+  const P0=all['pm:cs']||'';let P=null;try{P=JSON.parse(P0||'null');}catch(e){}
+  if(!P||typeof P!=='object')P={};const seen=(P.seen&&typeof P.seen==='object')?P.seen:{};
+  const ops=(Array.isArray(P.ops)?P.ops:[]).filter(o=>o&&o.csid&&o.ts>(CS.ack||0));
+  const T=S.time;const cur={};
+  Object.keys(T.events||{}).forEach(dk=>(T.events[dk]||[]).forEach(e=>{if(e&&e.csid)cur[e.csid]={dk,e};}));
+  const pend=new Set(ops.map(o=>o.csid));const now=Date.now();let ch=false;
+  const rm=c=>{const a=(T.events[c.dk]||[]).filter(x=>x!==c.e);if(a.length)T.events[c.dk]=a;else delete T.events[c.dk];ch=true;};
+  const put=(d,e)=>{(T.events[d]=T.events[d]||[]).push(e);ch=true;};
+  Object.entries(CS.items).forEach(([id,it])=>{
+    if(!it||!/^\d{4}-\d{2}-\d{2}$/.test(it.d||'')||pend.has(id))return;
+    const c=cur[id],sd=seen[id];
+    if(!c){if(sd===it.d)ops.push({csid:id,a:'del',ts:now});else{put(it.d,{id:'cs_'+id,t:it.t||'콘텐츠',cat:'content',allday:true,tm:'',te:'',p:'',memo:'',csid:id,src:'cs'});seen[id]=it.d;}return;}
+    if(c.dk!==it.d){if(sd===it.d){ops.push({csid:id,a:'move',d:c.dk,ts:now});return;}rm(c);put(it.d,Object.assign({},c.e,{t:it.t||c.e.t}));seen[id]=it.d;return;}
+    if(it.t&&c.e.t!==it.t){c.e.t=it.t;ch=true;}
+    seen[id]=it.d;
+  });
+  Object.keys(cur).forEach(id=>{if(!CS.items[id]&&!pend.has(id))rm(cur[id]);});
+  Object.keys(seen).forEach(id=>{if(!CS.items[id])delete seen[id];});
+  const P1=JSON.stringify({seen,ops});
+  if(P1!==P0){try{await TR.put({'pm:cs':P1});}catch(e){console.warn('pm:cs put',e);}}
+  if(ch){cacheLocal();markDirty('time');if(!MODAL)render(true);}
 }
 async function sheetPull(force){if(!force&&Date.now()-LASTPULL<5000)return;await sheetSync(force);}
 function sheetSchedule(){capture();sheetPend(true);if(!PWA&&!SHEET_OK&&SYNCED===null)return;setSave('saving');clearTimeout(SHEET_T);SHEET_T=setTimeout(()=>sheetSync(),800);}
@@ -2756,7 +2785,7 @@ load();
 })();
 </script>
 <script>if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{});
-(function(){const B="f98faf963b";
+(function(){const B="7d8ed9826e";
 async function chk(){try{const v=await fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json());
 if(!v||v.b===B||sessionStorage.getItem("pm-upd")===v.b)return;
 const r=await fetch("index.html?v="+v.b,{cache:"reload"});if(!r.ok)return;const h=await r.text();
